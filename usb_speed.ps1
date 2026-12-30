@@ -38,7 +38,7 @@ $found = foreach ($hub in $all) {
     if ($max -gt $now) { $speed += ' - this device CAN go faster' }
     # a USB 3 socket has a partner port for its fast wires
     $portUsb3 = if ($known) { $now -ge 5000 -or [BitConverter]::ToUInt16($p, 14) -ne 0 } else { $null }
-    [pscustomobject]@{ Device = $name; Speed = $speed; CanGoFaster = $max -gt $now; Now = $now; Max = $max; PortUsb3 = $portUsb3 }
+    [pscustomobject]@{ Device = $name; Speed = $speed; CanGoFaster = $max -gt $now; Now = $now; Max = $max; PortUsb3 = $portUsb3; IsDrive = $dev.Service -in 'USBSTOR', 'UASPStor' }
   }
   $h.Close()
 }

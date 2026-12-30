@@ -61,7 +61,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
             </Canvas>
           </Grid>
         </StackPanel>
-        <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer MaxHeight="460" VerticalScrollBarVisibility="Auto">
           <StackPanel x:Name="List"/>
         </ScrollViewer>
         <TextBlock x:Name="Status" TextWrapping="Wrap" TextAlignment="Center" FontSize="13" Foreground="#55708A" Margin="0,4,0,0"/>
@@ -113,6 +113,7 @@ function New-Meter($item) {
         $bar.Height = 12; $bar.CornerRadius = 3; $bar.Background = Get-Brush $fill
         $label = New-Text (Format-Speed $step) 10.5 '#66727F'
         $label.HorizontalAlignment = 'Center'; $label.Margin = '0,3,0,0'
+        if ($step -eq $item.Now) { $label.FontWeight = 'Bold'; $label.FontSize = 12; $label.Foreground = Get-Brush '#1C5CAB' }
         [void]$cell.Children.Add($bar); [void]$cell.Children.Add($label)
         [void]$grid.Children.Add($cell)
     }
@@ -125,6 +126,12 @@ function Add-Row($item) {
         $tip = if ($item.PortUsb3 -eq $false) { 'This port is the slower kind. Move it to a port marked SS.' }
         elseif ($item.PortUsb3) { "Your port can do USB 3, so try a cable labeled $(Format-Speed $item.Max)." }
         else { "Try a cable labeled $(Format-Speed $item.Max) and a port marked SS." }
+    }
+    elseif ($item.IsDrive -and $item.Now -lt 5000) {
+        # the drive is the slow part, not the computer
+        $badge = "Drive at its limit"; $badgeBack = '#E3EEFB'; $badgeText = '#1C4F8F'
+        $tip = if ($item.PortUsb3) { 'This drive is at its limit. Your port can go faster with a USB 3 drive.' }
+        else { 'This drive is at its limit. A USB 3 drive in a port marked SS would be faster.' }
     }
     else {
         $badge = "$([char]0x2713) At its best"; $badgeBack = '#D9F2D9'; $badgeText = '#0B5A0B'
@@ -144,8 +151,14 @@ function Add-Row($item) {
     $name.FontWeight = 'SemiBold'
     [void]$head.Children.Add($pill); [void]$head.Children.Add($name)
 
-    $numbers = New-Text "Now $(Format-Speed $item.Now)   |   Max $(Format-Speed $item.Max)" 13 '#1F2D3A'
-    $numbers.Margin = '0,4,0,0'
+    # the speed you are getting now is the big number; the most it could do sits quietly beside it
+    $numbers = New-Object Windows.Controls.TextBlock
+    $numbers.Margin = '0,2,0,0'
+    foreach ($bit in @(('NOW  ', 12, '#55606B', 'Bold'), ((Format-Speed $item.Now), 30, '#1C5CAB', 'Bold'), ("    max $(Format-Speed $item.Max)", 13, '#66727F', 'Normal'))) {
+        $run = New-Object Windows.Documents.Run $bit[0]
+        $run.FontSize = $bit[1]; $run.Foreground = Get-Brush $bit[2]; $run.FontWeight = $bit[3]
+        [void]$numbers.Inlines.Add($run)
+    }
     $advice = New-Text $tip 12 '#55606B'
     $advice.Margin = '0,6,0,0'
     foreach ($part in $head, $numbers, (New-Meter $item), $advice) { [void]$stack.Children.Add($part) }
