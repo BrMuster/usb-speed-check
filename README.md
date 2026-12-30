@@ -1,7 +1,6 @@
 # USB Speed Check
 
 Shows how fast each USB device plugged into a Windows computer is connected, and tells you when one could go faster.
-It only reads information and changes nothing.
 
 - Installs for the current user only: no admin password, no internet.
 - Remove it any time from Settings > Apps.

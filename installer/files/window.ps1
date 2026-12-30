@@ -42,13 +42,26 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
             <Image x:Name="Logo" Width="72" Height="72"/>
             <TextBlock Text="USB Speed Check" FontSize="28" FontWeight="Bold" Foreground="#22598F"
                        HorizontalAlignment="Center" Margin="0,10,0,0"/>
-            <TextBlock Text="How fast is each thing you plugged in?" FontSize="14" Foreground="#4A78A6"
+            <TextBlock Text="Dark blue is your speed now. Light blue is room to grow." FontSize="14" Foreground="#4A78A6"
                        HorizontalAlignment="Center"/>
           </StackPanel>
         </Grid>
       </Border>
       <StackPanel Margin="28,18,28,20">
-        <ScrollViewer MaxHeight="400" VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="Loading" Visibility="Collapsed" Margin="0,8,0,10">
+          <Grid Width="240" Height="100">
+            <Canvas>
+            <Path Fill="#DCE6F0" Data="M4,50 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0 Z M196,35 L232,50 L196,65 Z M136,20 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0 Z M156,70 h20 v20 h-20 Z"/>
+            <Path Stroke="#DCE6F0" StrokeThickness="8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M18,50 L200,50 M62,50 L92,20 L142,20 M96,50 L126,80 L160,80"/>
+            </Canvas>
+            <Canvas x:Name="Fill">
+            <Path Fill="#2A78D6" Data="M4,50 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0 Z M196,35 L232,50 L196,65 Z M136,20 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0 Z M156,70 h20 v20 h-20 Z"/>
+            <Path Stroke="#2A78D6" StrokeThickness="8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M18,50 L200,50 M62,50 L92,20 L142,20 M96,50 L126,80 L160,80"/>
+              <Canvas.Clip><RectangleGeometry x:Name="FillClip" Rect="0,0,0,100"/></Canvas.Clip>
+            </Canvas>
+          </Grid>
+        </StackPanel>
+        <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto">
           <StackPanel x:Name="List"/>
         </ScrollViewer>
         <TextBlock x:Name="Status" TextWrapping="Wrap" TextAlignment="Center" FontSize="13" Foreground="#55708A" Margin="0,4,0,0"/>
@@ -66,7 +79,7 @@ $shell = Add-Type -Name Shell -Namespace Speed -PassThru -MemberDefinition '[Dll
 [void]$shell::SetCurrentProcessExplicitAppUserModelID('UsbSpeedCheck')
 $window.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([Uri](Join-Path $PSScriptRoot 'usbspeed.ico'), 'None', 'OnLoad')
 $ui = @{}
-foreach ($name in 'Top', 'Close', 'Logo', 'List', 'Status', 'Again', 'About') { $ui[$name] = $window.FindName($name) }
+foreach ($name in 'Top', 'Close', 'Logo', 'List', 'Status', 'Again', 'About', 'Loading', 'FillClip') { $ui[$name] = $window.FindName($name) }
 $ui.Logo.Source = [Windows.Media.Imaging.BitmapFrame]::Create([Uri](Join-Path $PSScriptRoot 'icon.png'), 'None', 'OnLoad')
 
 $exe = Join-Path $PSScriptRoot 'USB Speed Check.exe'
@@ -85,37 +98,97 @@ function New-Text($text, $size, $color) {
     $t
 }
 
+function Format-Speed($mbps) { if ($mbps -ge 1000) { "$($mbps / 1000) Gbps" } else { "$mbps Mbps" } }
+
+# one bar of four steps: dark blue = in use now, light blue = the device can also do this, gray = it cannot
+function New-Meter($item) {
+    $grid = New-Object Windows.Controls.Primitives.UniformGrid
+    $grid.Columns = 4; $grid.Margin = '0,8,0,0'
+    foreach ($step in 12, 480, 5000, 10000) {
+        $fill, $word = if ($step -le $item.Now) { '#2A78D6', 'in use now' } elseif ($step -le $item.Max) { '#A9CBF3', 'possible, not in use' } else { '#E4E7EB', 'this device cannot do this' }
+        $cell = New-Object Windows.Controls.StackPanel
+        $cell.Margin = '0,0,2,0'; $cell.Background = Get-Brush 'Transparent'
+        $cell.ToolTip = "$(Format-Speed $step): $word"
+        $bar = New-Object Windows.Controls.Border
+        $bar.Height = 12; $bar.CornerRadius = 3; $bar.Background = Get-Brush $fill
+        $label = New-Text (Format-Speed $step) 10.5 '#66727F'
+        $label.HorizontalAlignment = 'Center'; $label.Margin = '0,3,0,0'
+        [void]$cell.Children.Add($bar); [void]$cell.Children.Add($label)
+        [void]$grid.Children.Add($cell)
+    }
+    $grid
+}
+
 function Add-Row($item) {
-    # back, edge, text, short label, explanation
-    $look = if ($item.CanGoFaster) { '#FFF4E0', '#F3D29B', '#8A5A10', 'Could be faster', 'Try a USB 3 cable and a port marked SS.' }
-    elseif ($item.Speed -like 'USB 3*') { '#E2F7EA', '#AEDFC0', '#1E6650', 'Fast', 'Running at USB 3 speed.' }
-    elseif ($item.Speed -like 'USB 2*') { '#EEF4FB', '#CFE0F2', '#22598F', 'Normal', 'USB 2.0 speed.' }
-    else { '#F4F5F7', '#DFE3E8', '#66727F', 'Basic', 'Slow is normal for mice, keyboards and the like.' }
+    if ($item.CanGoFaster) {
+        $badge = "$([char]0x25B2) Could be faster"; $badgeBack = '#FDEBC2'; $badgeText = '#6B4A00'
+        $tip = if ($item.PortUsb3 -eq $false) { 'This port is the slower kind. Move it to a port marked SS.' }
+        elseif ($item.PortUsb3) { "Your port can do USB 3, so try a cable labeled $(Format-Speed $item.Max)." }
+        else { "Try a cable labeled $(Format-Speed $item.Max) and a port marked SS." }
+    }
+    else {
+        $badge = "$([char]0x2713) At its best"; $badgeBack = '#D9F2D9'; $badgeText = '#0B5A0B'
+        $tip = if ($item.Now -le 12) { 'Normal for mice, keyboards and the like. Nothing to change.' } else { 'Nothing to change.' }
+    }
     $card = New-Object Windows.Controls.Border
     $card.CornerRadius = 12; $card.BorderThickness = 1; $card.Margin = '0,0,0,10'; $card.Padding = '14,10'
-    $card.Background = Get-Brush $look[0]; $card.BorderBrush = Get-Brush $look[1]
+    $card.Background = Get-Brush '#FFFFFF'; $card.BorderBrush = Get-Brush '#DCE6F0'
     $stack = New-Object Windows.Controls.StackPanel
-    $head = New-Text ($item.Device -replace '_', ' ') 15 '#1F2D3A'
-    $head.FontWeight = 'SemiBold'
-    $label = New-Text "$($look[3]): $($item.Speed -replace ' - this device CAN go faster|, normal for mice and keyboards', '')" 13 $look[2]
-    $label.FontWeight = 'SemiBold'
-    foreach ($line in $head, $label, (New-Text $look[4] 12 '#66727F')) { [void]$stack.Children.Add($line) }
+
+    $head = New-Object Windows.Controls.DockPanel
+    $pill = New-Object Windows.Controls.Border
+    $pill.CornerRadius = 9; $pill.Padding = '8,2'; $pill.Background = Get-Brush $badgeBack; $pill.VerticalAlignment = 'Top'
+    $pill.Child = New-Text $badge 11.5 $badgeText
+    [Windows.Controls.DockPanel]::SetDock($pill, 'Right')
+    $name = New-Text ($item.Device -replace '_', ' ') 15 '#1F2D3A'
+    $name.FontWeight = 'SemiBold'
+    [void]$head.Children.Add($pill); [void]$head.Children.Add($name)
+
+    $numbers = New-Text "Now $(Format-Speed $item.Now)   |   Max $(Format-Speed $item.Max)" 13 '#1F2D3A'
+    $numbers.Margin = '0,4,0,0'
+    $advice = New-Text $tip 12 '#55606B'
+    $advice.Margin = '0,6,0,0'
+    foreach ($part in $head, $numbers, (New-Meter $item), $advice) { [void]$stack.Children.Add($part) }
     $card.Child = $stack
     [void]$ui.List.Children.Add($card)
 }
 
 function Wait-Screen { $window.Dispatcher.Invoke([action] {}, 'ApplicationIdle') }
 
+# the USB symbol fills up like a loading bar while the check runs in the background
+function Set-Fill([double]$to, [int]$ms) {
+    $anim = New-Object Windows.Media.Animation.RectAnimation
+    $anim.To = New-Object Windows.Rect 0, 0, (240 * $to), 100
+    $anim.Duration = [TimeSpan]::FromMilliseconds($ms)
+    $ease = New-Object Windows.Media.Animation.SineEase
+    $ease.EasingMode = 'EaseInOut'
+    $anim.EasingFunction = $ease
+    $ui.FillClip.BeginAnimation([Windows.Media.RectangleGeometry]::RectProperty, $anim)
+}
+
 function Update-List {
     $ui.Again.IsEnabled = $false
     $ui.List.Children.Clear()
-    $ui.Status.Text = 'Checking, this takes a few seconds...'
-    Wait-Screen
+    $ui.Status.Text = 'Checking your USB ports...'
+    $ui.Loading.Visibility = 'Visible'
+    $ui.FillClip.BeginAnimation([Windows.Media.RectangleGeometry]::RectProperty, $null)
+    $ui.FillClip.Rect = New-Object Windows.Rect 0, 0, 0, 100
+    Set-Fill 0.9 2200
+
+    # the window keeps animating because the reading happens on another thread
+    $script:job = [PowerShell]::Create()
+    [void]$script:job.AddScript('param($scan) $ErrorActionPreference = ''Stop''; $UsbSpeedRaw = $true; & $scan').AddArgument($scan)
+    $script:running = $script:job.BeginInvoke()
+    $script:clock = [Diagnostics.Stopwatch]::StartNew()
+    $script:doneAt = $null
+    $timer.Start()
+}
+
+function Show-Result {
     try {
-        $UsbSpeedRaw = $true
-        $found = @(& $scan | Sort-Object @{ e = 'CanGoFaster'; Descending = $true }, Device)
+        $found = @($script:job.EndInvoke($script:running) | Sort-Object @{ e = 'CanGoFaster'; Descending = $true }, Device)
         foreach ($item in $found) { Add-Row $item }
-        $ui.Status.Text = if ($found) { 'Plugged in something new? Press Check again.' } else { 'No USB devices could be read.' }
+        $ui.Status.Text = if ($found) { 'Built-in parts, like a webcam, are not listed.' } else { 'Nothing is plugged in. Plug something in, then press Check again.' }
     }
     catch {
         $folder = Join-Path $env:LOCALAPPDATA 'UsbSpeedCheck'
@@ -123,8 +196,20 @@ function Update-List {
         Add-Content (Join-Path $folder 'error.log') "$(Get-Date) $($_ | Out-String)"
         $ui.Status.Text = "That did not work: $($_.Exception.Message)"
     }
+    $script:job.Dispose()
+    $ui.Loading.Visibility = 'Collapsed'
     $ui.Again.IsEnabled = $true
 }
+
+$timer = New-Object Windows.Threading.DispatcherTimer
+$timer.Interval = [TimeSpan]::FromMilliseconds(80)
+$timer.Add_Tick({
+    if (-not $script:running.IsCompleted -or $script:clock.ElapsedMilliseconds -lt 1400) { return }
+    if ($null -eq $script:doneAt) { $script:doneAt = $script:clock.ElapsedMilliseconds; Set-Fill 1 350; return }
+    if ($script:clock.ElapsedMilliseconds - $script:doneAt -lt 600) { return }   # a moment to enjoy the full symbol
+    $timer.Stop()
+    Show-Result
+})
 
 $ui.Again.Add_Click({ Update-List })
 $ui.Close.Add_Click({ $window.Close() })
@@ -132,14 +217,27 @@ $ui.Top.Add_MouseLeftButtonDown({ $window.DragMove() })
 $window.Add_KeyDown({ param($s, $e) if ($e.Key -eq 'Escape') { $window.Close() } })
 
 if ($TestShot) {
+    function Wait-For($ms) {
+        $frame = New-Object Windows.Threading.DispatcherFrame
+        $wait = New-Object Windows.Threading.DispatcherTimer
+        $wait.Interval = [TimeSpan]::FromMilliseconds($ms)
+        $wait.Add_Tick({ $wait.Stop(); $frame.Continue = $false }.GetNewClosure())
+        $wait.Start()
+        [Windows.Threading.Dispatcher]::PushFrame($frame)
+    }
+    function Save-Shot($file) {
+        $window.UpdateLayout(); Wait-Screen
+        $shot = New-Object Windows.Media.Imaging.RenderTargetBitmap ([int]$window.ActualWidth), ([int]$window.ActualHeight), 96, 96, ([Windows.Media.PixelFormats]::Pbgra32)
+        $shot.Render($window)
+        $png = New-Object Windows.Media.Imaging.PngBitmapEncoder
+        $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($shot))
+        $stream = [IO.File]::Create($file); $png.Save($stream); $stream.Close()
+    }
     $window.Show()
     Update-List
-    $window.UpdateLayout(); Wait-Screen
-    $shot = New-Object Windows.Media.Imaging.RenderTargetBitmap ([int]$window.ActualWidth), ([int]$window.ActualHeight), 96, 96, ([Windows.Media.PixelFormats]::Pbgra32)
-    $shot.Render($window)
-    $png = New-Object Windows.Media.Imaging.PngBitmapEncoder
-    $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($shot))
-    $stream = [IO.File]::Create($TestShot); $png.Save($stream); $stream.Close()
+    Wait-For 900; Save-Shot ($TestShot -replace '\.png$', '_loading.png')
+    while ($timer.IsEnabled) { Wait-For 200 }
+    Save-Shot $TestShot
     $window.Close()
     return
 }

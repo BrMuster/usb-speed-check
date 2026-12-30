@@ -35,7 +35,7 @@ Compression=lzma2
 SolidCompression=yes
 
 [Messages]
-WelcomeLabel2=This will install [name/ver] on your computer.%n%nMade by BrMuster.%nIt shows how fast your USB devices are connected. It only reads, and changes nothing.
+WelcomeLabel2=This will install [name/ver] on your computer.%n%nIt shows how fast your USB devices are connected.
 
 [Tasks]
 Name: desktopicon; Description: "Put a shortcut on the desktop"
@@ -43,6 +43,8 @@ Name: desktopicon; Description: "Put a shortcut on the desktop"
 [Files]
 Source: "files\*"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\usb_speed.ps1"; DestDir: "{app}"; Flags: ignoreversion
+; frames of the USB progress bar, only used while setup runs
+Source: "anim\*.bmp"; Flags: dontcopy
 
 [Icons]
 Name: "{autoprograms}\{#Name}"; Filename: "{#App}"; IconFilename: "{app}\usbspeed.ico"; AppUserModelID: "UsbSpeedCheck"
@@ -54,3 +56,56 @@ Filename: "{#App}"; Description: "Open {#Name} now"; Flags: postinstall nowait s
 [UninstallDelete]
 Type: files; Name: "{localappdata}\UsbSpeedCheck\error.log"
 Type: dirifempty; Name: "{localappdata}\UsbSpeedCheck"
+
+[Code]
+// The files copy in a blink, so Windows' green bar is hidden and a 3 second USB symbol fills up instead.
+var
+  Picture: TBitmapImage;
+
+procedure ShowFrame(I: Integer);
+begin
+  Picture.Bitmap.LoadFromFile(ExpandConstant('{tmp}\usb') + Format('%.2d', [I]) + '.bmp');
+  WizardForm.Refresh;
+end;
+
+// set up before the install page is ever shown, so the old bar never appears
+procedure InitializeWizard;
+begin
+#ifndef TEST
+  if WizardSilent then exit;
+#endif
+  ExtractTemporaryFiles('*.bmp');
+  WizardForm.ProgressGauge.Visible := False;
+  WizardForm.FilenameLabel.Visible := False;
+  WizardForm.StatusLabel.Visible := False;
+
+  Picture := TBitmapImage.Create(WizardForm);
+  Picture.Parent := WizardForm.InstallingPage;
+  Picture.Stretch := True;
+  Picture.Width := ScaleX(312);
+  Picture.Height := ScaleY(130);
+  Picture.Left := (WizardForm.InstallingPage.Width - Picture.Width) div 2;
+  Picture.Top := WizardForm.ProgressGauge.Top;
+  ShowFrame(0);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  I: Integer;
+begin
+#ifndef TEST
+  if WizardSilent then exit;
+#endif
+  if CurStep = ssPostInstall then
+  begin
+    WizardForm.StatusLabel.Caption := 'Plugging things in...';
+    WizardForm.StatusLabel.Visible := True;
+    for I := 0 to 45 do
+    begin
+      if I = 45 then WizardForm.StatusLabel.Caption := 'All set!';
+      ShowFrame(I);
+      Sleep(65);
+    end;
+    Sleep(350);
+  end;
+end;
