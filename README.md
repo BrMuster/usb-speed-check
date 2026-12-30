@@ -1,11 +1,24 @@
-﻿# USB speed check
+# USB Speed Check
 
-Shows the speed of each USB device plugged into a Windows computer. It only reads information and changes nothing.
+Shows how fast each USB device plugged into a Windows computer is connected, and tells you when one could go faster.
+It only reads information and changes nothing.
 
-## How to run
+- Installs for the current user only: no admin password, no internet.
+- Remove it any time from Settings > Apps.
 
-1. Plug in your phone or device.
-2. Open `usb_speed.ps1`, select all (Ctrl+A) and copy (Ctrl+C).
-3. Open Windows PowerShell, right-click to paste, and press Enter.
+## No install needed
 
-Nothing to install. Some work computers block PowerShell; if it is refused, leave it be.
+1. Open `usb_speed.ps1`, select all (Ctrl+A) and copy (Ctrl+C).
+2. Open Windows PowerShell, right-click to paste, and press Enter.
+
+Some work computers block PowerShell; if it is refused, leave it be.
+
+## Build the installer
+
+Needs Windows and [Inno Setup 7](https://jrsoftware.org/isinfo.php) (Python with Pillow only to redraw the art).
+
+```powershell
+.\installer\build.ps1
+```
+
+This makes `installer\USB Speed Check Setup.exe`.
