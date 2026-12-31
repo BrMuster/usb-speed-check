@@ -1,5 +1,7 @@
 # USB Speed Check
 
+<img src="screenshot.png" alt="The USB Speed Check window" width="420">
+
 Shows how fast each USB device plugged into a Windows computer is connected, and tells you when one could go faster.
 
 - Installs for the current user only: no admin password, no internet.

@@ -15,6 +15,9 @@ AppName={#Name}
 AppVersion={#Version}
 AppVerName={#Name}
 AppPublisher=BrMuster
+AppPublisherURL=https://github.com/BrMuster
+AppSupportURL=https://github.com/BrMuster/usb-speed-check#readme
+AppUpdatesURL=https://github.com/BrMuster/usb-speed-check/releases/latest
 VersionInfoVersion={#Version}
 #ifndef TEST
 AppMutex=UsbSpeedCheckApp
